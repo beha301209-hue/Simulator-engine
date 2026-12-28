@@ -1,0 +1,2093 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <title>Звук двигателя: Симулятор МКПП</title>
+  <style>
+    :root {
+      --bg-dark: #0b0d11;
+      --panel: #141821;
+      --panel-2: #1c2230;
+      --border: #2a3347;
+      --text: #eef2f9;
+      --muted: #8b96ad;
+      --accent: #ff4d2e;
+      --accent-glow: rgba(255, 77, 46, 0.45);
+      --green: #22c55e;
+      --amber: #f59e0b;
+      --red: #ef4444;
+      --blue: #38bdf8;
+      --safe-top: env(safe-area-inset-top, 0px);
+      --safe-bottom: env(safe-area-inset-bottom, 0px);
+      --safe-left: env(safe-area-inset-left, 0px);
+      --safe-right: env(safe-area-inset-right, 0px);
+    }
+
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+      user-select: none;
+      -webkit-user-select: none;
+      touch-action: none;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: var(--bg-dark);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, Arial, sans-serif;
+    }
+
+    #app {
+      display: flex;
+      flex-direction: column;
+      width: 100%;
+      height: 100%;
+      padding: var(--safe-top) var(--safe-right) var(--safe-bottom) var(--safe-left);
+      background:
+        radial-gradient(circle at 50% 0%, #1c2333 0%, #0b0d11 60%),
+        repeating-linear-gradient(45deg, rgba(255,255,255,0.015) 0px, rgba(255,255,255,0.015) 2px, transparent 2px, transparent 6px);
+    }
+
+    #app.shake {
+      animation: screenShake 0.28s linear;
+    }
+
+    @keyframes screenShake {
+      0%, 100% { transform: translate(0, 0); }
+      20% { transform: translate(-4px, 3px); }
+      40% { transform: translate(4px, -3px); }
+      60% { transform: translate(-3px, -2px); }
+      80% { transform: translate(3px, 2px); }
+    }
+
+    /* TOP BAR */
+    .topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      padding: 8px 10px;
+      background: rgba(16, 20, 29, 0.9);
+      border-bottom: 1px solid var(--border);
+      z-index: 20;
+      flex-shrink: 0;
+    }
+
+    .mode-switch {
+      display: flex;
+      background: #0d1017;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 2px;
+      gap: 2px;
+    }
+
+    .mode-btn {
+      border: none;
+      background: transparent;
+      color: var(--muted);
+      font-size: 12px;
+      font-weight: 700;
+      padding: 6px 10px;
+      border-radius: 8px;
+      cursor: pointer;
+    }
+
+    .mode-btn.active {
+      background: linear-gradient(135deg, #ff5f3d, #d9381e);
+      color: #fff;
+      box-shadow: 0 2px 10px var(--accent-glow);
+    }
+
+    .top-actions {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .pill-btn {
+      border: 1px solid var(--border);
+      background: var(--panel-2);
+      color: var(--text);
+      font-size: 11px;
+      font-weight: 700;
+      padding: 6px 9px;
+      border-radius: 9px;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      white-space: nowrap;
+    }
+
+    .pill-btn:active {
+      transform: scale(0.96);
+    }
+
+    .pill-btn.active-green {
+      border-color: rgba(34, 197, 94, 0.6);
+      color: #86efac;
+    }
+
+    /* VIEWPORT (CANVAS AREA) */
+    .viewport {
+      position: relative;
+      flex: 1 1 auto;
+      min-height: 180px;
+      overflow: hidden;
+      background: #0a0c10;
+    }
+
+    canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+
+    /* HUD OVERLAYS */
+    .hud-top {
+      position: absolute;
+      top: 8px;
+      left: 10px;
+      right: 10px;
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      pointer-events: none;
+      gap: 8px;
+      z-index: 10;
+    }
+
+    .hud-card {
+      background: rgba(12, 16, 24, 0.78);
+      border: 1px solid rgba(255,255,255,0.1);
+      backdrop-filter: blur(8px);
+      border-radius: 10px;
+      padding: 6px 10px;
+      font-size: 11px;
+      line-height: 1.3;
+    }
+
+    .hud-card .title {
+      font-weight: 800;
+      color: #fff;
+      font-size: 12px;
+    }
+
+    .hud-card .sub {
+      color: var(--muted);
+      font-size: 10px;
+    }
+
+    .hud-badges {
+      display: flex;
+      gap: 6px;
+      align-items: center;
+    }
+
+    .status-dot {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      background: rgba(12, 16, 24, 0.8);
+      border: 1px solid rgba(255,255,255,0.12);
+      border-radius: 8px;
+      padding: 4px 8px;
+      font-size: 11px;
+      font-weight: 800;
+    }
+
+    .status-dot.hb-on {
+      color: #ff6b6b;
+      border-color: rgba(239, 68, 68, 0.6);
+      box-shadow: 0 0 10px rgba(239, 68, 68, 0.35);
+    }
+
+    .status-dot.shift-on {
+      color: #fff;
+      background: #ef4444;
+      border-color: #fca5a5;
+      box-shadow: 0 0 14px rgba(239, 68, 68, 0.8);
+    }
+
+    /* WARNING TOAST */
+    #toast {
+      position: absolute;
+      left: 50%;
+      top: 52px;
+      transform: translateX(-50%);
+      background: rgba(239, 68, 68, 0.92);
+      color: #fff;
+      font-weight: 800;
+      font-size: 12px;
+      padding: 6px 14px;
+      border-radius: 999px;
+      box-shadow: 0 6px 20px rgba(239, 68, 68, 0.45);
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.2s, transform 0.2s;
+      z-index: 25;
+      white-space: nowrap;
+    }
+
+    #toast.show {
+      opacity: 1;
+      transform: translateX(-50%) translateY(4px);
+    }
+
+    /* AUDIO UNLOCK / OVERLAY */
+    .overlay-modal {
+      position: absolute;
+      inset: 0;
+      background: rgba(8, 10, 15, 0.86);
+      backdrop-filter: blur(8px);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+      z-index: 50;
+    }
+
+    .overlay-modal.hidden {
+      display: none;
+    }
+
+    .modal-box {
+      width: 100%;
+      max-width: 420px;
+      max-height: 90%;
+      overflow-y: auto;
+      background: linear-gradient(180deg, #1b2232 0%, #121722 100%);
+      border: 1px solid #303b54;
+      border-radius: 18px;
+      padding: 18px;
+      box-shadow: 0 20px 50px rgba(0,0,0,0.65);
+      text-align: center;
+    }
+
+    .modal-box h2 {
+      margin: 0 0 8px;
+      font-size: 20px;
+      font-weight: 900;
+      letter-spacing: -0.3px;
+    }
+
+    .modal-box p {
+      margin: 0 0 14px;
+      font-size: 13px;
+      color: var(--muted);
+      line-height: 1.45;
+    }
+
+    .primary-btn {
+      width: 100%;
+      border: none;
+      background: linear-gradient(135deg, #ff5e3a, #d93016);
+      color: #fff;
+      font-weight: 900;
+      font-size: 15px;
+      padding: 13px 16px;
+      border-radius: 12px;
+      box-shadow: 0 8px 24px rgba(255, 77, 46, 0.35);
+      cursor: pointer;
+    }
+
+    .primary-btn:active {
+      transform: scale(0.98);
+    }
+
+    .secondary-btn {
+      width: 100%;
+      border: 1px solid var(--border);
+      background: #1a2130;
+      color: var(--text);
+      font-weight: 700;
+      font-size: 13px;
+      padding: 10px 14px;
+      border-radius: 10px;
+      margin-top: 8px;
+      cursor: pointer;
+    }
+
+    /* ENGINE GARAGE GRID */
+    .engine-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 8px;
+      margin: 12px 0;
+      text-align: left;
+    }
+
+    .engine-card {
+      background: #101520;
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 10px;
+      cursor: pointer;
+      transition: border-color 0.15s, background 0.15s;
+    }
+
+    .engine-card.selected {
+      border-color: var(--accent);
+      background: rgba(255, 77, 46, 0.12);
+      box-shadow: 0 0 14px rgba(255, 77, 46, 0.25);
+    }
+
+    .engine-card .e-name {
+      font-size: 13px;
+      font-weight: 800;
+      color: #fff;
+    }
+
+    .engine-card .e-spec {
+      font-size: 10px;
+      color: var(--muted);
+      margin-top: 2px;
+    }
+
+    /* COCKPIT CONTROLS */
+    .cockpit {
+      flex-shrink: 0;
+      background:
+        linear-gradient(180deg, #161b26 0%, #0e1118 100%),
+        repeating-linear-gradient(90deg, rgba(255,255,255,0.015) 0 1px, transparent 1px 14px);
+      border-top: 1px solid var(--border);
+      padding: 8px 10px 10px;
+      display: grid;
+      grid-template-columns: 1.05fr 1.15fr 1.45fr;
+      gap: 8px;
+      align-items: stretch;
+      height: 225px;
+      max-height: 39vh;
+    }
+
+    /* MINI GAUGE BAR ABOVE PEDALS */
+    .telemetry-strip {
+      flex-shrink: 0;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 5px 10px;
+      background: #10141d;
+      border-top: 1px solid #222a3a;
+      font-size: 11px;
+    }
+
+    .rpm-bar-wrap {
+      flex: 1;
+      height: 8px;
+      background: #07090d;
+      border-radius: 999px;
+      overflow: hidden;
+      border: 1px solid #252f42;
+      position: relative;
+    }
+
+    .rpm-bar-fill {
+      height: 100%;
+      width: 10%;
+      background: linear-gradient(90deg, #22c55e 0%, #eab308 65%, #ef4444 90%);
+      transition: width 0.04s linear;
+    }
+
+    .telemetry-num {
+      font-variant-numeric: tabular-nums;
+      font-weight: 800;
+      min-width: 72px;
+      text-align: right;
+    }
+
+    /* PEDAL WRAPPER */
+    .pedal-zone {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+      height: 100%;
+    }
+
+    .pedal-label-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 10px;
+      font-weight: 800;
+      color: var(--muted);
+      letter-spacing: 0.4px;
+      text-transform: uppercase;
+    }
+
+    .pedals-pair {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 6px;
+      flex: 1;
+      min-height: 0;
+    }
+
+    .pedal {
+      position: relative;
+      flex: 1;
+      min-height: 0;
+      border-radius: 12px;
+      background: linear-gradient(180deg, #1b2230 0%, #0d1016 100%);
+      border: 1px solid #2f3a52;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      justify-content: flex-end;
+      box-shadow: inset 0 4px 12px rgba(0,0,0,0.6);
+    }
+
+    .pedal-fill {
+      position: absolute;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      height: 0%;
+      pointer-events: none;
+      transition: height 0.03s linear;
+    }
+
+    .pedal-clutch .pedal-fill {
+      background: linear-gradient(0deg, rgba(56, 189, 248, 0.55), rgba(56, 189, 248, 0.12));
+    }
+
+    .pedal-brake .pedal-fill {
+      background: linear-gradient(0deg, rgba(239, 68, 68, 0.65), rgba(239, 68, 68, 0.14));
+    }
+
+    .pedal-gas .pedal-fill {
+      background: linear-gradient(0deg, rgba(34, 197, 94, 0.65), rgba(34, 197, 94, 0.14));
+    }
+
+    .bite-marker {
+      position: absolute;
+      left: 0;
+      right: 0;
+      bottom: 42%;
+      height: 2px;
+      background: rgba(245, 158, 11, 0.9);
+      box-shadow: 0 0 8px rgba(245, 158, 11, 0.9);
+      pointer-events: none;
+      z-index: 2;
+    }
+
+    .bite-marker span {
+      position: absolute;
+      right: 4px;
+      top: -13px;
+      font-size: 8px;
+      font-weight: 800;
+      color: #fbbf24;
+      background: rgba(0,0,0,0.65);
+      padding: 1px 4px;
+      border-radius: 4px;
+    }
+
+    .pedal-plate {
+      position: relative;
+      z-index: 3;
+      margin: 6px;
+      padding: 10px 4px;
+      border-radius: 8px;
+      background: repeating-linear-gradient(
+        0deg,
+        #3a4354 0px,
+        #3a4354 4px,
+        #222936 4px,
+        #222936 8px
+      );
+      border: 1px solid #556178;
+      text-align: center;
+      font-weight: 900;
+      font-size: 11px;
+      color: #e5ebf7;
+      text-shadow: 0 1px 2px #000;
+      box-shadow: 0 4px 10px rgba(0,0,0,0.5);
+      pointer-events: none;
+      transition: transform 0.04s linear;
+    }
+
+    .pedal-pct {
+      position: absolute;
+      top: 6px;
+      left: 0;
+      right: 0;
+      text-align: center;
+      font-size: 11px;
+      font-weight: 900;
+      color: #dbeafe;
+      z-index: 3;
+      pointer-events: none;
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* H-PATTERN SHIFTER */
+    .shifter-zone {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+      height: 100%;
+    }
+
+    .shifter-box {
+      position: relative;
+      flex: 1;
+      min-height: 0;
+      background: #0d1118;
+      border: 1px solid #2e3950;
+      border-radius: 14px;
+      padding: 8px 6px;
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      grid-template-rows: repeat(3, 1fr);
+      gap: 5px;
+      box-shadow: inset 0 6px 14px rgba(0,0,0,0.7);
+    }
+
+    .gear-btn {
+      border: 1px solid #2e3a52;
+      border-radius: 9px;
+      background: linear-gradient(180deg, #202838 0%, #151b26 100%);
+      color: #9aa7bf;
+      font-size: 13px;
+      font-weight: 900;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+    }
+
+    .gear-btn.active {
+      background: linear-gradient(135deg, #ff5f3d, #cf2e14);
+      color: #fff;
+      border-color: #ff9c87;
+      box-shadow: 0 0 12px rgba(255, 77, 46, 0.55);
+    }
+
+    .gear-btn.neutral-row {
+      grid-column: 1 / span 3;
+      font-size: 11px;
+      letter-spacing: 1px;
+    }
+
+    .gear-btn.reverse {
+      color: #fca5a5;
+    }
+
+    .aux-row {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 5px;
+    }
+
+    .aux-btn {
+      border: 1px solid #303b54;
+      background: #1a2130;
+      color: #d8e1f0;
+      border-radius: 9px;
+      font-size: 10px;
+      font-weight: 800;
+      padding: 7px 4px;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 3px;
+    }
+
+    .aux-btn.hb-active {
+      background: rgba(239, 68, 68, 0.22);
+      border-color: #ef4444;
+      color: #fecaca;
+    }
+
+    .aux-btn.starter-btn {
+      background: rgba(34, 197, 94, 0.16);
+      border-color: rgba(34, 197, 94, 0.5);
+      color: #bbf7d0;
+    }
+
+    .aux-btn.stalled-pulse {
+      animation: pulseRed 0.7s infinite alternate;
+      background: rgba(239, 68, 68, 0.35);
+      border-color: #ff6b6b;
+      color: #fff;
+    }
+
+    @keyframes pulseRed {
+      from { box-shadow: 0 0 4px rgba(239,68,68,0.4); }
+      to { box-shadow: 0 0 18px rgba(239,68,68,0.95); }
+    }
+
+    .stars {
+      font-size: 28px;
+      letter-spacing: 4px;
+      margin: 6px 0 10px;
+    }
+
+    .level-pills {
+      display: flex;
+      gap: 4px;
+      overflow-x: auto;
+      padding-bottom: 4px;
+    }
+
+    /* LEVEL SELECTOR MODAL */
+    .stage-tabs {
+      display: flex;
+      gap: 5px;
+      overflow-x: auto;
+      padding-bottom: 6px;
+      margin-bottom: 8px;
+    }
+
+    .stage-tab {
+      border: 1px solid var(--border);
+      background: #101520;
+      color: var(--muted);
+      font-size: 11px;
+      font-weight: 800;
+      padding: 6px 10px;
+      border-radius: 9px;
+      white-space: nowrap;
+      cursor: pointer;
+    }
+
+    .stage-tab.active {
+      background: linear-gradient(135deg, #ff5f3d, #d9381e);
+      color: #fff;
+      border-color: #ff9c87;
+    }
+
+    .level-grid {
+      display: grid;
+      grid-template-columns: repeat(5, 1fr);
+      gap: 6px;
+      max-height: 270px;
+      overflow-y: auto;
+      padding: 2px;
+      margin-bottom: 10px;
+    }
+
+    .lvl-cell {
+      border: 1px solid var(--border);
+      background: #101520;
+      color: var(--text);
+      border-radius: 10px;
+      padding: 7px 2px;
+      text-align: center;
+      cursor: pointer;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 2px;
+    }
+
+    .lvl-cell .l-num {
+      font-size: 13px;
+      font-weight: 900;
+    }
+
+    .lvl-cell .l-stars {
+      font-size: 9px;
+      letter-spacing: 0.5px;
+      color: #fbbf24;
+      min-height: 11px;
+    }
+
+    .lvl-cell.current {
+      border-color: var(--accent);
+      background: rgba(255, 77, 46, 0.18);
+      box-shadow: 0 0 10px rgba(255, 77, 46, 0.3);
+    }
+
+    .lvl-cell.locked {
+      opacity: 0.42;
+      background: #0b0e15;
+    }
+
+    .progress-summary {
+      font-size: 12px;
+      font-weight: 700;
+      color: #fbbf24;
+      margin-bottom: 8px;
+    }
+
+    @media (orientation: landscape) and (max-height: 500px) {
+      .cockpit {
+        height: 150px;
+        max-height: 46vh;
+      }
+      .pedal-plate {
+        padding: 6px 4px;
+        font-size: 10px;
+      }
+    }
+  </style>
+</head>
+<body>
+<div id="app">
+  <!-- TOP BAR -->
+  <div class="topbar">
+    <div class="mode-switch">
+      <button class="mode-btn active" id="btnModeLevels">Уровни</button>
+      <button class="mode-btn" id="btnModeDash">Приборы</button>
+    </div>
+    <div class="top-actions">
+      <button class="pill-btn" id="btnLevelsMenu">📋 Уровни</button>
+      <button class="pill-btn" id="btnGarage">🏎 Двигатель</button>
+      <button class="pill-btn" id="btnRestart">↻ Заново</button>
+      <button class="pill-btn active-green" id="btnSound">🔊 Звук</button>
+    </div>
+  </div>
+
+  <!-- MAIN CANVAS VIEWPORT -->
+  <div class="viewport" id="viewport">
+    <canvas id="gameCanvas"></canvas>
+
+    <div class="hud-top">
+      <div class="hud-card" id="hudInfo">
+        <div class="title" id="hudTitle">Уровень 1/10: Старт на уклоне</div>
+        <div class="sub" id="hudSub">Уклон 12% • Грузовик сзади: 2.2 м</div>
+      </div>
+      <div class="hud-badges">
+        <div class="status-dot hb-on" id="badgeHB">🅿 (P)</div>
+        <div class="status-dot" id="badgeShift" style="display:none;">SHIFT!</div>
+      </div>
+    </div>
+
+    <div id="toast">Хруст КПП! Выжмите сцепление!</div>
+
+    <!-- START / UNLOCK AUDIO MODAL -->
+    <div class="overlay-modal" id="startModal">
+      <div class="modal-box">
+        <h2>Звук двигателя: МКПП</h2>
+        <p>Реалистичный симулятор сцепления, коробки передач и звука мотора прямо в браузере.<br><br>
+          <b>Левый палец:</b> Сцепление (точка схватывания отмечена жёлтой линией)<br>
+          <b>Центр:</b> H-образная МКПП, ручник и запуск двигателя<br>
+          <b>Правый палец:</b> Тормоз и Газ</p>
+        <button class="primary-btn" id="btnStartGame">ЗАВЕСТИ ДВИГАТЕЛЬ И ИГРАТЬ</button>
+      </div>
+    </div>
+
+    <!-- ENGINE GARAGE MODAL -->
+    <div class="overlay-modal hidden" id="garageModal">
+      <div class="modal-box">
+        <h2>Выбор двигателя</h2>
+        <p>Выберите конфигурацию мотора — звук синтезируется в реальном времени по числу цилиндров, выхлопу и оборотам.</p>
+        <div class="engine-grid" id="engineGrid"></div>
+        <button class="primary-btn" id="btnCloseGarage">ГОТОВО</button>
+      </div>
+    </div>
+
+    <!-- 100 LEVELS SELECTOR MODAL -->
+    <div class="overlay-modal hidden" id="levelsModal">
+      <div class="modal-box">
+        <h2>Кампания: 100 уровней</h2>
+        <div class="progress-summary" id="progressSummary">Открыто: 1/100 • Звёзды: 0/300 ⭐</div>
+        <div class="stage-tabs" id="stageTabs"></div>
+        <div class="level-grid" id="levelGrid"></div>
+        <button class="primary-btn" id="btnCloseLevels">ЗАКРЫТЬ</button>
+      </div>
+    </div>
+
+    <!-- LEVEL COMPLETE / FAIL MODAL -->
+    <div class="overlay-modal hidden" id="resultModal">
+      <div class="modal-box">
+        <h2 id="resTitle">Уровень пройден!</h2>
+        <div class="stars" id="resStars">⭐⭐⭐</div>
+        <p id="resDesc">Чистый старт без отката и заглухания!</p>
+        <button class="primary-btn" id="btnNextLevel">СЛЕДУЮЩИЙ УРОВЕНЬ</button>
+        <button class="secondary-btn" id="btnRetryLevel">ПОВТОРИТЬ</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- TELEMETRY STRIP -->
+  <div class="telemetry-strip">
+    <span style="font-weight:800;color:var(--accent);" id="engineBadge">I4 Turbo</span>
+    <div class="rpm-bar-wrap">
+      <div class="rpm-bar-fill" id="rpmBarFill"></div>
+    </div>
+    <span class="telemetry-num" id="telText">850 об/м</span>
+    <span class="telemetry-num" id="speedText" style="min-width:56px;color:#38bdf8;">0 км/ч</span>
+  </div>
+
+  <!-- COCKPIT CONTROLS -->
+  <div class="cockpit">
+    <!-- LEFT: CLUTCH -->
+    <div class="pedal-zone">
+      <div class="pedal-label-row">
+        <span>Сцепление</span>
+        <span style="color:#fbbf24;">Хват 42%</span>
+      </div>
+      <div class="pedal pedal-clutch" id="pedalClutch" data-pedal="clutch">
+        <div class="pedal-fill" id="fillClutch"></div>
+        <div class="bite-marker"><span>ХВАТ</span></div>
+        <div class="pedal-pct" id="pctClutch">0%</div>
+        <div class="pedal-plate" id="plateClutch">C</div>
+      </div>
+    </div>
+
+    <!-- CENTER: SHIFTER + HANDBRAKE + IGNITION -->
+    <div class="shifter-zone">
+      <div class="pedal-label-row">
+        <span>МКПП</span>
+        <span id="gearLabel" style="color:#fff;">N</span>
+      </div>
+      <div class="shifter-box" id="shifterBox">
+        <button class="gear-btn" data-gear="1">1</button>
+        <button class="gear-btn" data-gear="3">3</button>
+        <button class="gear-btn" data-gear="5">5</button>
+        <button class="gear-btn neutral-row active" data-gear="0">N — НЕЙТРАЛЬ</button>
+        <button class="gear-btn" data-gear="2">2</button>
+        <button class="gear-btn" data-gear="4">4</button>
+        <button class="gear-btn reverse" data-gear="-1">R</button>
+      </div>
+      <div class="aux-row">
+        <button class="aux-btn hb-active" id="btnHandbrake">🅿 Ручник</button>
+        <button class="aux-btn starter-btn" id="btnIgnition">⚡ Старт</button>
+      </div>
+    </div>
+
+    <!-- RIGHT: BRAKE & GAS -->
+    <div class="pedal-zone">
+      <div class="pedal-label-row">
+        <span>Тормоз</span>
+        <span>Газ</span>
+      </div>
+      <div class="pedals-pair">
+        <div class="pedal pedal-brake" id="pedalBrake" data-pedal="brake">
+          <div class="pedal-fill" id="fillBrake"></div>
+          <div class="pedal-pct" id="pctBrake">0%</div>
+          <div class="pedal-plate" id="plateBrake">B</div>
+        </div>
+        <div class="pedal pedal-gas" id="pedalGas" data-pedal="gas">
+          <div class="pedal-fill" id="fillGas"></div>
+          <div class="pedal-pct" id="pctGas">0%</div>
+          <div class="pedal-plate" id="plateGas">G</div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+(() => {
+  'use strict';
+
+  /* =====================================================================
+     1. ENGINE PRESETS (8 realistic configurations)
+  ===================================================================== */
+  const ENGINES = [
+    {
+      id: 'i4t', name: 'I4 Turbo', spec: '2.0L • 4 цил • 7200 RPM',
+      cyl: 4, idleRpm: 850, redline: 7200, maxRpm: 7600, torque: 1.0,
+      baseFreq: 0.5, wave1: 'sawtooth', wave2: 'triangle', subMix: 0.25, grit: 18, turbo: true, popChance: 0.35
+    },
+    {
+      id: 'i6t', name: 'I6 Turbo', spec: '3.0L • 6 цил • 7500 RPM',
+      cyl: 6, idleRpm: 800, redline: 7500, maxRpm: 7900, torque: 1.18,
+      baseFreq: 0.75, wave1: 'sawtooth', wave2: 'sine', subMix: 0.3, grit: 22, turbo: true, popChance: 0.45
+    },
+    {
+      id: 'v8m', name: 'V8 Muscle', spec: '6.2L • V8 • 6500 RPM',
+      cyl: 8, idleRpm: 680, redline: 6500, maxRpm: 6900, torque: 1.45,
+      baseFreq: 0.45, wave1: 'sawtooth', wave2: 'square', subMix: 0.5, grit: 34, turbo: false, popChance: 0.55
+    },
+    {
+      id: 'v8fp', name: 'V8 Flat-Plane', spec: '4.5L • V8 • 9000 RPM',
+      cyl: 8, idleRpm: 1050, redline: 9000, maxRpm: 9400, torque: 1.25,
+      baseFreq: 1.0, wave1: 'sawtooth', wave2: 'sawtooth', subMix: 0.2, grit: 28, turbo: false, popChance: 0.5
+    },
+    {
+      id: 'v10r', name: 'V10 Race', spec: '5.2L • V10 • 14000 RPM',
+      cyl: 10, idleRpm: 1600, redline: 14000, maxRpm: 14500, torque: 1.35,
+      baseFreq: 1.25, wave1: 'sawtooth', wave2: 'triangle', subMix: 0.15, grit: 32, turbo: false, popChance: 0.65
+    },
+    {
+      id: 'v12', name: 'V12 Exotic', spec: '6.5L • V12 • 9500 RPM',
+      cyl: 12, idleRpm: 1100, redline: 9500, maxRpm: 10000, torque: 1.5,
+      baseFreq: 1.5, wave1: 'sawtooth', wave2: 'sine', subMix: 0.2, grit: 25, turbo: false, popChance: 0.6
+    },
+    {
+      id: 'w16', name: 'W16 Quad-Turbo', spec: '8.0L • W16 • 6800 RPM',
+      cyl: 16, idleRpm: 800, redline: 6800, maxRpm: 7200, torque: 1.95,
+      baseFreq: 1.1, wave1: 'sawtooth', wave2: 'square', subMix: 0.45, grit: 30, turbo: true, popChance: 0.7
+    },
+    {
+      id: 'rotary', name: 'Rotary 2-Rotor', spec: '1.3L • Ванкель • 9800 RPM',
+      cyl: 3, idleRpm: 1200, redline: 9800, maxRpm: 10300, torque: 0.95,
+      baseFreq: 1.35, wave1: 'square', wave2: 'sawtooth', subMix: 0.15, grit: 42, turbo: true, popChance: 0.8
+    }
+  ];
+
+  /* =====================================================================
+     2. 100 PROGRESSIVE LEVELS (5 stages)
+  ===================================================================== */
+  const STAGES = [
+    { id: 0, label: '1–20', title: 'Старт и лёгкий подъём', from: 0, to: 19 },
+    { id: 1, label: '21–40', title: 'Светофоры и грузовик', from: 20, to: 39 },
+    { id: 2, label: '41–60', title: 'Крутые подъёмы 12–18%', from: 40, to: 59 },
+    { id: 3, label: '61–80', title: 'Пробки и спуски', from: 60, to: 79 },
+    { id: 4, label: '81–100', title: 'Экстрим 17–22%', from: 80, to: 99 }
+  ];
+
+  function generate100Levels() {
+    const list = [];
+    for (let i = 0; i < 100; i++) {
+      const num = i + 1;
+      let slopePct = 0;
+      let truckDist = 2.5;
+      let finishDist = 45 + (i % 6) * 8;
+      let lightDelay = 0;
+      const bumps = [];
+      let name = '';
+
+      if (i < 20) {
+        // 1–20: Старт на ровной и лёгкий подъём
+        slopePct = i < 4 ? 0 : Math.min(10, 2 + Math.floor((i - 3) * 0.55));
+        truckDist = +(3.2 - i * 0.05).toFixed(1);
+        lightDelay = i < 6 ? 0 : +(1.2 + (i % 4) * 0.5).toFixed(1);
+        if (i >= 12 && i % 3 === 0) bumps.push(Math.round(finishDist * 0.5));
+        name = slopePct === 0 ? 'Старт на ровной' : `Лёгкий подъём ${slopePct}%`;
+      } else if (i < 40) {
+        // 21–40: Светофоры на уклоне и грузовик сзади
+        slopePct = 7 + Math.floor((i - 20) * 0.35);
+        truckDist = +(2.1 - (i - 20) * 0.03).toFixed(1);
+        lightDelay = +(2.0 + (i % 5) * 0.45).toFixed(1);
+        if (i % 3 === 1) bumps.push(Math.round(finishDist * 0.45));
+        name = `Светофор и грузовик (${slopePct}%)`;
+      } else if (i < 60) {
+        // 41–60: Крутые подъёмы 12–18% и лежачие полицейские
+        slopePct = 12 + Math.floor((i - 40) * 0.32);
+        truckDist = +(1.7 - (i - 40) * 0.02).toFixed(1);
+        lightDelay = +(2.2 + (i % 4) * 0.5).toFixed(1);
+        bumps.push(Math.round(finishDist * 0.35));
+        if (i >= 46) bumps.push(Math.round(finishDist * 0.68));
+        name = `Крутой подъём ${slopePct}%`;
+      } else if (i < 80) {
+        // 61–80: Пробки на подъёме и остановка на спуске
+        const isDownhill = i % 3 === 2;
+        slopePct = isDownhill ? -(5 + (i % 7)) : (13 + (i % 6));
+        truckDist = +(1.4 - (i - 60) * 0.015).toFixed(1);
+        lightDelay = +(2.8 + (i % 4) * 0.5).toFixed(1);
+        bumps.push(Math.round(finishDist * 0.32));
+        if (i % 2 === 0) bumps.push(Math.round(finishDist * 0.65));
+        name = isDownhill ? `Спуск ${slopePct}% и светофор` : `Пробка на подъёме ${slopePct}%`;
+      } else {
+        // 81–100: Экстремальные испытания 17–22%, минимальная дистанция
+        const isDownhill = i === 88 || i === 94;
+        slopePct = isDownhill ? -11 : Math.min(22, 17 + Math.floor((i - 80) * 0.3));
+        truckDist = +Math.max(0.8, 1.2 - (i - 80) * 0.022).toFixed(1);
+        finishDist = 65 + (i % 5) * 10;
+        lightDelay = +(2.5 + (i % 5) * 0.45).toFixed(1);
+        bumps.push(Math.round(finishDist * 0.3));
+        bumps.push(Math.round(finishDist * 0.62));
+        if (num === 100) {
+          slopePct = 22;
+          truckDist = 0.8;
+          finishDist = 100;
+          name = 'ФИНАЛ: Мастер МКПП (22%)';
+        } else {
+          name = isDownhill ? `Экстрим-спуск ${slopePct}%` : `Экстрим-подъём ${slopePct}%`;
+        }
+      }
+
+      const slopeDeg = +(Math.atan(slopePct / 100) * 180 / Math.PI).toFixed(1);
+      list.push({
+        num,
+        name,
+        slopePct,
+        slopeDeg,
+        truckDist: Math.max(0.8, truckDist),
+        finishDist,
+        lightDelay,
+        bumps
+      });
+    }
+    return list;
+  }
+
+  const LEVELS = generate100Levels();
+
+  const STORAGE_KEY = 'engine_sim_mt_progress_v1';
+  let saveData = { unlocked: 1, stars: {} };
+
+  function loadProgress() {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed.unlocked === 'number') {
+          saveData = {
+            unlocked: Math.max(1, Math.min(LEVELS.length, parsed.unlocked)),
+            stars: parsed.stars && typeof parsed.stars === 'object' ? parsed.stars : {}
+          };
+        }
+      }
+    } catch (e) {}
+  }
+
+  function persistProgress() {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(saveData));
+    } catch (e) {}
+  }
+
+  loadProgress();
+  let selectedStage = 0;
+
+  const GEAR_RATIOS = { '-1': -3.4, '0': 0, '1': 3.6, '2': 2.15, '3': 1.45, '4': 1.05, '5': 0.82 };
+  const FINAL_DRIVE = 3.9;
+
+  /* =====================================================================
+     3. PROCEDURAL WEB AUDIO ENGINE SYNTHESIZER
+  ===================================================================== */
+  class EngineAudio {
+    constructor() {
+      this.ctx = null;
+      this.muted = false;
+      this.ready = false;
+      this.popTimer = 0;
+    }
+
+    init() {
+      if (this.ready) {
+        if (this.ctx && this.ctx.state === 'suspended') this.ctx.resume();
+        return;
+      }
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return;
+      this.ctx = new AC();
+
+      this.master = this.ctx.createGain();
+      this.master.gain.value = 0.0;
+      this.master.connect(this.ctx.destination);
+
+      this.filter = this.ctx.createBiquadFilter();
+      this.filter.type = 'lowpass';
+      this.filter.frequency.value = 420;
+      this.filter.Q.value = 2.8;
+
+      this.shaper = this.ctx.createWaveShaper();
+      this.shaper.curve = this.makeDistortionCurve(24);
+      this.shaper.oversample = '2x';
+
+      this.osc1 = this.ctx.createOscillator();
+      this.osc2 = this.ctx.createOscillator();
+      this.subOsc = this.ctx.createOscillator();
+
+      this.g1 = this.ctx.createGain();
+      this.g2 = this.ctx.createGain();
+      this.gSub = this.ctx.createGain();
+
+      this.g1.gain.value = 0.35;
+      this.g2.gain.value = 0.22;
+      this.gSub.gain.value = 0.25;
+
+      this.osc1.connect(this.g1);
+      this.osc2.connect(this.g2);
+      this.subOsc.connect(this.gSub);
+
+      this.g1.connect(this.shaper);
+      this.g2.connect(this.shaper);
+      this.gSub.connect(this.filter);
+      this.shaper.connect(this.filter);
+      this.filter.connect(this.master);
+
+      this.osc1.start();
+      this.osc2.start();
+      this.subOsc.start();
+
+      // Turbo whine oscillator
+      this.turboOsc = this.ctx.createOscillator();
+      this.turboOsc.type = 'sine';
+      this.turboOsc.frequency.value = 1200;
+      this.turboGain = this.ctx.createGain();
+      this.turboGain.gain.value = 0;
+      this.turboOsc.connect(this.turboGain);
+      this.turboGain.connect(this.master);
+      this.turboOsc.start();
+
+      this.ready = true;
+      this.applyPreset(currentEngine);
+    }
+
+    makeDistortionCurve(amount) {
+      const n = 256;
+      const curve = new Float32Array(n);
+      for (let i = 0; i < n; i++) {
+        const x = (i * 2) / n - 1;
+        curve[i] = ((3 + amount) * x * 20 * (Math.PI / 180)) / (Math.PI + amount * Math.abs(x));
+      }
+      return curve;
+    }
+
+    applyPreset(preset) {
+      if (!this.ready) return;
+      this.osc1.type = preset.wave1;
+      this.osc2.type = preset.wave2;
+      this.subOsc.type = 'sine';
+      this.gSub.gain.value = preset.subMix;
+      this.shaper.curve = this.makeDistortionCurve(preset.grit);
+    }
+
+    update(rpm, gas, running, preset, dt, onLiftOff) {
+      if (!this.ready) return;
+      const now = this.ctx.currentTime;
+      if (this.muted || !running) {
+        this.master.gain.setTargetAtTime(0, now, 0.06);
+        return;
+      }
+
+      const rpmNorm = Math.max(0, Math.min(1.2, rpm / preset.redline));
+      const baseHz = Math.max(24, (rpm / 60) * preset.baseFreq * 1.4);
+
+      this.osc1.frequency.setTargetAtTime(baseHz, now, 0.02);
+      this.osc2.frequency.setTargetAtTime(baseHz * 1.995, now, 0.02);
+      this.subOsc.frequency.setTargetAtTime(Math.max(22, baseHz * 0.5), now, 0.02);
+
+      const cutoff = 220 + rpmNorm * 1900 + gas * 1100;
+      this.filter.frequency.setTargetAtTime(Math.min(5500, cutoff), now, 0.03);
+
+      const vol = 0.09 + rpmNorm * 0.14 + gas * 0.12;
+      this.master.gain.setTargetAtTime(Math.min(0.42, vol), now, 0.03);
+
+      if (preset.turbo) {
+        const boost = Math.max(0, rpmNorm - 0.35) * gas;
+        this.turboOsc.frequency.setTargetAtTime(1400 + rpmNorm * 2800, now, 0.05);
+        this.turboGain.gain.setTargetAtTime(boost * 0.035, now, 0.06);
+      } else {
+        this.turboGain.gain.setTargetAtTime(0, now, 0.06);
+      }
+
+      this.popTimer -= dt;
+      if (this.popTimer <= 0 && (onLiftOff || rpm >= preset.redline - 120) && Math.random() < preset.popChance) {
+        this.playPop(rpm >= preset.redline - 120 ? 0.25 : 0.16);
+        this.popTimer = 0.09 + Math.random() * 0.14;
+      }
+    }
+
+    playPop(level = 0.18) {
+      if (!this.ready || this.muted) return;
+      const now = this.ctx.currentTime;
+      const bufSize = Math.floor(this.ctx.sampleRate * 0.06);
+      const buf = this.ctx.createBuffer(1, bufSize, this.ctx.sampleRate);
+      const data = buf.getChannelData(0);
+      for (let i = 0; i < bufSize; i++) {
+        data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (bufSize * 0.22));
+      }
+      const src = this.ctx.createBufferSource();
+      src.buffer = buf;
+      const flt = this.ctx.createBiquadFilter();
+      flt.type = 'bandpass';
+      flt.frequency.value = 320 + Math.random() * 260;
+      const g = this.ctx.createGain();
+      g.gain.setValueAtTime(level, now);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.06);
+      src.connect(flt);
+      flt.connect(g);
+      g.connect(this.ctx.destination);
+      src.start(now);
+    }
+
+    playGrind() {
+      if (!this.ready || this.muted) return;
+      const now = this.ctx.currentTime;
+      const osc = this.ctx.createOscillator();
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(115, now);
+      osc.frequency.linearRampToValueAtTime(75, now + 0.22);
+      const g = this.ctx.createGain();
+      g.gain.setValueAtTime(0.22, now);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
+      osc.connect(g);
+      g.connect(this.ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.25);
+    }
+
+    playStarter() {
+      if (!this.ready || this.muted) return;
+      const now = this.ctx.currentTime;
+      const osc = this.ctx.createOscillator();
+      osc.type = 'square';
+      osc.frequency.setValueAtTime(90, now);
+      osc.frequency.exponentialRampToValueAtTime(210, now + 0.32);
+      const flt = this.ctx.createBiquadFilter();
+      flt.type = 'lowpass';
+      flt.frequency.value = 420;
+      const g = this.ctx.createGain();
+      g.gain.setValueAtTime(0.14, now);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.38);
+      osc.connect(flt);
+      flt.connect(g);
+      g.connect(this.ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.4);
+    }
+
+    playClick() {
+      if (!this.ready || this.muted) return;
+      const now = this.ctx.currentTime;
+      const osc = this.ctx.createOscillator();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(340, now);
+      osc.frequency.exponentialRampToValueAtTime(120, now + 0.04);
+      const g = this.ctx.createGain();
+      g.gain.setValueAtTime(0.15, now);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.05);
+      osc.connect(g);
+      g.connect(this.ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.055);
+    }
+  }
+
+  /* =====================================================================
+     4. STATE & DOM REFERENCES
+  ===================================================================== */
+  const audio = new EngineAudio();
+  let mode = 'levels'; // 'levels' | 'dash'
+  let currentEngine = ENGINES[0];
+  let levelIdx = 0;
+
+  const state = {
+    engineRunning: true,
+    stalled: false,
+    rpm: 850,
+    prevGas: 0,
+    speed: 0, // m/s
+    pos: 0,   // meters
+    gear: 0,  // -1, 0, 1..5
+    clutch: 0, // 0..1 (1 = fully pressed)
+    brake: 0,  // 0..1
+    gas: 0,    // 0..1
+    handbrake: true,
+    stallCount: 0,
+    rolledBackMax: 0,
+    lightTimer: 0,
+    lightState: 'red', // 'red' | 'yellow' | 'green'
+    levelEnded: false,
+    dragTime: 0,
+    dragRunning: false,
+    dragFinished: false,
+    particles: [],
+    skidMarks: [],
+    bumpBounce: 0
+  };
+
+  const $ = id => document.getElementById(id);
+  const canvas = $('gameCanvas');
+  const ctx = canvas.getContext('2d');
+  let toastTimeout = null;
+
+  function showToast(msg, bg = 'rgba(239,68,68,0.92)') {
+    const t = $('toast');
+    t.textContent = msg;
+    t.style.background = bg;
+    t.classList.add('show');
+    clearTimeout(toastTimeout);
+    toastTimeout = setTimeout(() => t.classList.remove('show'), 1400);
+  }
+
+  function shakeScreen() {
+    const app = $('app');
+    app.classList.remove('shake');
+    void app.offsetWidth;
+    app.classList.add('shake');
+  }
+
+  /* =====================================================================
+     5. RESIZE & LEVEL RESET
+  ===================================================================== */
+  function resizeCanvas() {
+    const vp = $('viewport');
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const w = vp.clientWidth;
+    const h = vp.clientHeight;
+    canvas.width = Math.floor(w * dpr);
+    canvas.height = Math.floor(h * dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+  window.addEventListener('resize', resizeCanvas);
+
+  function resetRun() {
+    const lvl = LEVELS[levelIdx];
+    state.engineRunning = true;
+    state.stalled = false;
+    state.rpm = currentEngine.idleRpm;
+    state.speed = 0;
+    state.pos = 0;
+    state.gear = 0;
+    state.handbrake = true;
+    state.stallCount = 0;
+    state.rolledBackMax = 0;
+    state.lightTimer = 0;
+    state.lightState = lvl.lightDelay > 0.1 ? 'red' : 'green';
+    state.levelEnded = false;
+    state.dragTime = 0;
+    state.dragRunning = false;
+    state.dragFinished = false;
+    state.particles = [];
+    state.bumpBounce = 0;
+    $('resultModal').classList.add('hidden');
+    syncGearUI();
+    syncAuxUI();
+    updateHudText();
+  }
+
+  function updateHudText() {
+    if (mode === 'levels') {
+      const lvl = LEVELS[levelIdx];
+      $('hudTitle').textContent = `Уровень ${levelIdx + 1}/${LEVELS.length}: ${lvl.name}`;
+      const slopeLabel = lvl.slopePct < 0 ? `Спуск ${lvl.slopePct}%` : `Уклон ${lvl.slopePct}%`;
+      $('hudSub').textContent = `${slopeLabel} • Грузовик: ${lvl.truckDist.toFixed(1)} м • Финиш: ${lvl.finishDist} м`;
+    } else {
+      $('hudTitle').textContent = `Приборы / 1/8 мили (201 м)`;
+      $('hudSub').textContent = state.dragFinished
+        ? `Финиш: ${state.dragTime.toFixed(2)} сек!`
+        : state.dragRunning
+          ? `Время: ${state.dragTime.toFixed(2)} сек • ${state.pos.toFixed(0)} / 201 м`
+          : `Стартуйте на зелёный светофор!`;
+    }
+  }
+
+  /* =====================================================================
+     6. CONTROLS: MULTI-TOUCH PEDALS, SHIFTER, HANDBRAKE, IGNITION
+  ===================================================================== */
+  const activePointers = new Map();
+
+  function setupPedal(el, key) {
+    const updateFromEvent = (e) => {
+      const rect = el.getBoundingClientRect();
+      const relY = 1 - (e.clientY - rect.top) / Math.max(1, rect.height);
+      const val = Math.max(0, Math.min(1, relY * 1.12));
+      state[key] = val;
+    };
+
+    el.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      audio.init();
+      el.setPointerCapture(e.pointerId);
+      activePointers.set(e.pointerId, key);
+      updateFromEvent(e);
+    });
+
+    el.addEventListener('pointermove', (e) => {
+      if (activePointers.get(e.pointerId) !== key) return;
+      e.preventDefault();
+      updateFromEvent(e);
+    });
+
+    const release = (e) => {
+      if (activePointers.get(e.pointerId) !== key) return;
+      activePointers.delete(e.pointerId);
+      state[key] = 0;
+    };
+    el.addEventListener('pointerup', release);
+    el.addEventListener('pointercancel', release);
+  }
+
+  setupPedal($('pedalClutch'), 'clutch');
+  setupPedal($('pedalBrake'), 'brake');
+  setupPedal($('pedalGas'), 'gas');
+
+  function syncGearUI() {
+    document.querySelectorAll('.gear-btn').forEach(btn => {
+      const g = parseInt(btn.dataset.gear, 10);
+      btn.classList.toggle('active', g === state.gear);
+    });
+    $('gearLabel').textContent = state.gear === 0 ? 'N' : state.gear === -1 ? 'R' : String(state.gear);
+  }
+
+  function syncAuxUI() {
+    $('btnHandbrake').classList.toggle('hb-active', state.handbrake);
+    $('badgeHB').style.display = state.handbrake ? 'inline-flex' : 'none';
+    const ign = $('btnIgnition');
+    if (state.stalled || !state.engineRunning) {
+      ign.classList.add('stalled-pulse');
+      ign.textContent = '🔑 Завести';
+    } else {
+      ign.classList.remove('stalled-pulse');
+      ign.textContent = '⚡ Старт';
+    }
+  }
+
+  document.querySelectorAll('.gear-btn').forEach(btn => {
+    btn.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      audio.init();
+      const target = parseInt(btn.dataset.gear, 10);
+      if (target === state.gear) return;
+
+      // Require clutch pressed when shifting into/between gears (except light Neutral pull)
+      if (target !== 0 && state.clutch < 0.55) {
+        audio.playGrind();
+        shakeScreen();
+        showToast('ХРУСТ КПП! Выжмите сцепление!');
+        return;
+      }
+      state.gear = target;
+      audio.playClick();
+      syncGearUI();
+    });
+  });
+
+  $('btnHandbrake').addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    audio.init();
+    state.handbrake = !state.handbrake;
+    audio.playClick();
+    syncAuxUI();
+  });
+
+  $('btnIgnition').addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    audio.init();
+    if (!state.engineRunning || state.stalled) {
+      audio.playStarter();
+      state.engineRunning = true;
+      state.stalled = false;
+      state.rpm = currentEngine.idleRpm + 250;
+      showToast('Двигатель запущен!', 'rgba(34,197,94,0.92)');
+      syncAuxUI();
+    } else {
+      state.engineRunning = false;
+      state.rpm = 0;
+      syncAuxUI();
+    }
+  });
+
+  /* MODE & TOP BAR */
+  $('btnModeLevels').addEventListener('click', () => {
+    mode = 'levels';
+    $('btnModeLevels').classList.add('active');
+    $('btnModeDash').classList.remove('active');
+    resetRun();
+  });
+
+  $('btnModeDash').addEventListener('click', () => {
+    mode = 'dash';
+    $('btnModeDash').classList.add('active');
+    $('btnModeLevels').classList.remove('active');
+    resetRun();
+  });
+
+  $('btnRestart').addEventListener('click', () => {
+    audio.init();
+    resetRun();
+  });
+
+  $('btnSound').addEventListener('click', () => {
+    audio.init();
+    audio.muted = !audio.muted;
+    $('btnSound').textContent = audio.muted ? '🔇 Без звука' : '🔊 Звук';
+    $('btnSound').classList.toggle('active-green', !audio.muted);
+  });
+
+  /* GARAGE MODAL */
+  function renderGarage() {
+    const grid = $('engineGrid');
+    grid.innerHTML = '';
+    ENGINES.forEach(eng => {
+      const card = document.createElement('div');
+      card.className = 'engine-card' + (eng.id === currentEngine.id ? ' selected' : '');
+      card.innerHTML = `<div class="e-name">${eng.name}</div><div class="e-spec">${eng.spec}</div>`;
+      card.addEventListener('click', () => {
+        audio.init();
+        currentEngine = eng;
+        audio.applyPreset(eng);
+        $('engineBadge').textContent = eng.name;
+        state.rpm = Math.max(state.rpm, eng.idleRpm);
+        renderGarage();
+      });
+      grid.appendChild(card);
+    });
+  }
+
+  $('btnGarage').addEventListener('click', () => {
+    audio.init();
+    renderGarage();
+    $('garageModal').classList.remove('hidden');
+  });
+
+  $('btnCloseGarage').addEventListener('click', () => {
+    $('garageModal').classList.add('hidden');
+  });
+
+  /* 100 LEVELS SELECTOR MODAL */
+  function renderLevelsModal() {
+    let totalStars = 0;
+    Object.values(saveData.stars).forEach(s => { totalStars += (s || 0); });
+    $('progressSummary').textContent = `Открыто: ${saveData.unlocked}/${LEVELS.length} • Звёзды: ${totalStars}/${LEVELS.length * 3} ⭐`;
+
+    const tabs = $('stageTabs');
+    tabs.innerHTML = '';
+    STAGES.forEach(st => {
+      const btn = document.createElement('button');
+      btn.className = 'stage-tab' + (selectedStage === st.id ? ' active' : '');
+      btn.textContent = st.label;
+      btn.addEventListener('click', () => {
+        selectedStage = st.id;
+        renderLevelsModal();
+      });
+      tabs.appendChild(btn);
+    });
+
+    const st = STAGES[selectedStage];
+    const grid = $('levelGrid');
+    grid.innerHTML = '';
+    for (let i = st.from; i <= st.to; i++) {
+      const lvl = LEVELS[i];
+      const unlocked = lvl.num <= saveData.unlocked;
+      const earned = saveData.stars[lvl.num] || 0;
+      const cell = document.createElement('button');
+      cell.className = 'lvl-cell' + (i === levelIdx ? ' current' : '') + (!unlocked ? ' locked' : '');
+      cell.innerHTML = `<span class="l-num">${lvl.num}</span><span class="l-stars">${unlocked ? '★'.repeat(earned) + '☆'.repeat(3 - earned) : '🔒'}</span>`;
+      cell.addEventListener('click', () => {
+        if (!unlocked) {
+          showToast(`Пройдите уровень ${saveData.unlocked}, чтобы открыть`, 'rgba(245,158,11,0.95)');
+          return;
+        }
+        mode = 'levels';
+        $('btnModeLevels').classList.add('active');
+        $('btnModeDash').classList.remove('active');
+        levelIdx = i;
+        $('levelsModal').classList.add('hidden');
+        resetRun();
+      });
+      grid.appendChild(cell);
+    }
+  }
+
+  $('btnLevelsMenu').addEventListener('click', () => {
+    audio.init();
+    selectedStage = Math.floor(levelIdx / 20);
+    renderLevelsModal();
+    $('levelsModal').classList.remove('hidden');
+  });
+
+  $('btnCloseLevels').addEventListener('click', () => {
+    $('levelsModal').classList.add('hidden');
+  });
+
+  $('btnStartGame').addEventListener('click', () => {
+    audio.init();
+    audio.playStarter();
+    $('startModal').classList.add('hidden');
+    resetRun();
+  });
+
+  $('btnNextLevel').addEventListener('click', () => {
+    levelIdx = (levelIdx + 1) % LEVELS.length;
+    resetRun();
+  });
+
+  $('btnRetryLevel').addEventListener('click', () => {
+    resetRun();
+  });
+
+  /* =====================================================================
+     7. PHYSICS LOOP (Authentic Clutch Biting Point + Slope + Stall)
+  ===================================================================== */
+  let lastTime = performance.now();
+
+  function stepPhysics(dt) {
+    const lvl = LEVELS[levelIdx];
+    const slopeRad = (mode === 'levels' ? lvl.slopeDeg : 0) * Math.PI / 180;
+
+    // Traffic light / Drag tree
+    if (!state.levelEnded && !state.dragFinished) {
+      state.lightTimer += dt;
+      if (mode === 'levels') {
+        if (state.lightTimer >= lvl.lightDelay) {
+          state.lightState = 'green';
+        } else if (state.lightTimer >= lvl.lightDelay - 0.9) {
+          state.lightState = 'yellow';
+        } else {
+          state.lightState = 'red';
+        }
+      } else {
+        if (state.lightTimer >= 2.6) {
+          state.lightState = 'green';
+        } else if (state.lightTimer >= 1.2) {
+          state.lightState = 'yellow';
+        } else {
+          state.lightState = 'red';
+        }
+      }
+    }
+
+    // Clutch engagement: 1 = disengaged (pressed), 0 = fully engaged (released)
+    // Biting point around 42% (state.clutch between 0.25 and 0.65)
+    let engagement = 0;
+    if (state.gear !== 0) {
+      const c = state.clutch;
+      if (c >= 0.65) engagement = 0;
+      else if (c <= 0.15) engagement = 1;
+      else engagement = (0.65 - c) / 0.5;
+    }
+
+    // Auto-release handbrake when clutch hits biting point in gear
+    if (state.handbrake && state.engineRunning && state.gear !== 0 && engagement > 0.28 && state.gas > 0.08) {
+      state.handbrake = false;
+      showToast('Ручник снят автоматически', 'rgba(56,189,248,0.9)');
+      syncAuxUI();
+    }
+
+    const ratio = GEAR_RATIOS[String(state.gear)] || 0;
+    const wheelRpmToMs = ratio !== 0 ? (1 / (Math.abs(ratio) * FINAL_DRIVE)) * 0.21 : 0;
+    const roadRpm = ratio !== 0 ? Math.abs(state.speed) / Math.max(0.001, wheelRpmToMs) : 0;
+
+    let accel = 0;
+    const g = 9.81;
+    const gravityForce = mode === 'levels' ? -g * Math.sin(slopeRad) : 0;
+
+    // Engine RPM & Torque
+    if (state.engineRunning && !state.stalled) {
+      const targetFreeRpm = currentEngine.idleRpm + state.gas * (currentEngine.maxRpm - currentEngine.idleRpm);
+      const revRate = state.gas > 0.05 ? 4200 * (0.4 + state.gas) : 2600;
+      const freeRpm = state.rpm + Math.sign(targetFreeRpm - state.rpm) * Math.min(Math.abs(targetFreeRpm - state.rpm), revRate * dt);
+
+      if (state.gear === 0 || engagement < 0.05) {
+        state.rpm = freeRpm;
+      } else {
+        // Blend engine RPM with road RPM by clutch engagement
+        const loadRpm = roadRpm * Math.sign(state.gear) * (state.speed >= 0 ? 1 : -1);
+        const clampedRoadRpm = Math.max(0, Math.abs(loadRpm));
+        state.rpm = freeRpm * (1 - engagement * 0.85) + clampedRoadRpm * (engagement * 0.85);
+        // Add small idle push near biting point
+        if (state.gas > 0.05) {
+          state.rpm += state.gas * 950 * (1 - engagement) * dt * 2.5;
+        }
+      }
+
+      // Redline bounce
+      if (state.rpm > currentEngine.maxRpm) {
+        state.rpm = currentEngine.maxRpm - 180;
+      }
+
+      // Torque curve
+      const rpmNorm = state.rpm / currentEngine.redline;
+      const torqueCurve = Math.max(0.35, 1.0 - Math.pow(rpmNorm - 0.65, 2) * 1.1);
+      const enginePush = (state.gas * 0.88 + 0.12) * currentEngine.torque * torqueCurve * engagement * Math.abs(ratio) * 2.5;
+      accel += Math.sign(state.gear) * enginePush;
+
+      // Stall check: engaged in gear with very low RPM and slow speed
+      if (state.gear !== 0 && engagement > 0.65 && state.rpm < currentEngine.idleRpm * 0.52 && Math.abs(state.speed) < 2.2) {
+        state.engineRunning = false;
+        state.stalled = true;
+        state.rpm = 0;
+        state.stallCount++;
+        shakeScreen();
+        showToast('ЗАГЛОХ! Нажмите «Завести» и плавно отпускайте сцепление!');
+        syncAuxUI();
+      }
+    } else {
+      state.rpm = Math.max(0, state.rpm - 2200 * dt);
+    }
+
+    // Gravity, brake, handbrake, drag
+    accel += gravityForce;
+    const aeroDrag = state.speed * Math.abs(state.speed) * 0.012 + state.speed * 0.06;
+    accel -= aeroDrag;
+
+    state.speed += accel * dt;
+
+    // Braking deceleration
+    const brakePower = (state.brake * 14) + (state.handbrake ? 11 : 0);
+    if (brakePower > 0) {
+      if (Math.abs(state.speed) <= brakePower * dt) {
+        state.speed = 0;
+      } else {
+        state.speed -= Math.sign(state.speed) * brakePower * dt;
+      }
+    }
+
+    // Clamp tiny jitter
+    if (Math.abs(state.speed) < 0.02 && brakePower > 0) state.speed = 0;
+
+    state.pos += state.speed * dt;
+
+    // Exhaust particles
+    if (state.engineRunning && (state.gas > 0.2 || state.rpm > currentEngine.redline * 0.8)) {
+      if (Math.random() < 0.45) {
+        state.particles.push({
+          x: -24,
+          y: -8,
+          vx: -40 - Math.random() * 50,
+          vy: -10 - Math.random() * 25,
+          life: 0.45,
+          maxLife: 0.45,
+          size: 4 + Math.random() * 5,
+          hot: state.rpm > currentEngine.redline * 0.88
+        });
+      }
+    }
+    for (let i = state.particles.length - 1; i >= 0; i--) {
+      const p = state.particles[i];
+      p.life -= dt;
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      if (p.life <= 0) state.particles.splice(i, 1);
+    }
+
+    // Level mode checks
+    if (mode === 'levels' && !state.levelEnded) {
+      if (state.pos < 0) {
+        state.rolledBackMax = Math.max(state.rolledBackMax, -state.pos);
+      }
+      // Speed bumps
+      lvl.bumps.forEach(bx => {
+        if (Math.abs(state.pos - bx) < 1.2 && Math.abs(state.speed) > 1.2) {
+          state.bumpBounce = Math.sin(state.pos * 6) * 5;
+          if (Math.abs(state.speed) > 7.5) {
+            showToast('Слишком быстро на лежачем!', 'rgba(245,158,11,0.95)');
+          }
+        }
+      });
+      state.bumpBounce *= 0.85;
+
+      // Hit truck behind!
+      if (state.pos <= -lvl.truckDist) {
+        state.levelEnded = true;
+        state.speed = 0;
+        shakeScreen();
+        showResult(false, 0, 'Откат в грузовик!', `Вы откатились на ${lvl.truckDist.toFixed(1)} м и задели грузовик сзади. Удерживайте тормоз или ручник до точки схватывания.`);
+      }
+      // Finish!
+      if (state.pos >= lvl.finishDist) {
+        state.levelEnded = true;
+        const stars = (state.stallCount === 0 && state.rolledBackMax < 0.25) ? 3
+          : (state.stallCount <= 1 && state.rolledBackMax < 0.6) ? 2 : 1;
+        const prevStars = saveData.stars[lvl.num] || 0;
+        if (stars > prevStars) saveData.stars[lvl.num] = stars;
+        if (lvl.num >= saveData.unlocked && saveData.unlocked < LEVELS.length) {
+          saveData.unlocked = lvl.num + 1;
+        }
+        persistProgress();
+        showResult(true, stars, `Уровень ${lvl.num} пройден!`,
+          `Заглоханий: ${state.stallCount} • Макс. откат: ${state.rolledBackMax.toFixed(2)} м`);
+      }
+    }
+
+    // Drag mode checks
+    if (mode === 'dash' && !state.dragFinished) {
+      if (!state.dragRunning && state.pos > 0.3 && state.lightState === 'green') {
+        state.dragRunning = true;
+      }
+      if (state.dragRunning) {
+        state.dragTime += dt;
+        if (state.pos >= 201) {
+          state.dragFinished = true;
+          state.dragRunning = false;
+          showToast(`1/8 мили: ${state.dragTime.toFixed(2)} сек!`, 'rgba(34,197,94,0.95)');
+        }
+      }
+    }
+
+    // Web Audio update
+    const onLiftOff = state.prevGas > 0.45 && state.gas < 0.12 && state.rpm > currentEngine.redline * 0.55;
+    audio.update(state.rpm, state.gas, state.engineRunning && !state.stalled, currentEngine, dt, onLiftOff);
+    state.prevGas = state.gas;
+
+    // UI sync
+    updateControlsUI();
+    updateHudText();
+  }
+
+  function showResult(win, stars, title, desc) {
+    $('resTitle').textContent = title;
+    $('resStars').textContent = win ? '⭐'.repeat(stars) + '☆'.repeat(3 - stars) : '💥';
+    $('resDesc').textContent = desc;
+    $('btnNextLevel').style.display = win ? 'block' : 'none';
+    $('resultModal').classList.remove('hidden');
+  }
+
+  function updateControlsUI() {
+    const cPct = Math.round(state.clutch * 100);
+    const bPct = Math.round(state.brake * 100);
+    const gPct = Math.round(state.gas * 100);
+
+    $('fillClutch').style.height = cPct + '%';
+    $('pctClutch').textContent = cPct + '%';
+    $('plateClutch').style.transform = `translateY(${state.clutch * 10}px)`;
+
+    $('fillBrake').style.height = bPct + '%';
+    $('pctBrake').textContent = bPct + '%';
+    $('plateBrake').style.transform = `translateY(${state.brake * 10}px)`;
+
+    $('fillGas').style.height = gPct + '%';
+    $('pctGas').textContent = gPct + '%';
+    $('plateGas').style.transform = `translateY(${state.gas * 10}px)`;
+
+    const rpmPct = Math.min(100, (state.rpm / currentEngine.maxRpm) * 100);
+    $('rpmBarFill').style.width = rpmPct + '%';
+    $('telText').textContent = `${Math.round(state.rpm)} об/м`;
+    $('speedText').textContent = `${Math.round(Math.abs(state.speed) * 3.6)} км/ч`;
+
+    const shiftOn = state.rpm >= currentEngine.redline * 0.9 && state.gear > 0 && state.gear < 5;
+    $('badgeShift').style.display = shiftOn ? 'inline-flex' : 'none';
+    $('badgeShift').classList.toggle('shift-on', shiftOn);
+  }
+
+  /* =====================================================================
+     8. CANVAS RENDERING (2D Hill Levels + Analog Tachometer Drag Mode)
+  ===================================================================== */
+  function renderLevelsMode(w, h) {
+    const lvl = LEVELS[levelIdx];
+    const slopeRad = lvl.slopeDeg * Math.PI / 180;
+    const ppm = 26; // pixels per meter
+
+    // Sky gradient
+    const sky = ctx.createLinearGradient(0, 0, 0, h);
+    sky.addColorStop(0, '#0f172a');
+    sky.addColorStop(0.6, '#1e293b');
+    sky.addColorStop(1, '#0b0f19');
+    ctx.fillStyle = sky;
+    ctx.fillRect(0, 0, w, h);
+
+    // Distant city silhouette
+    ctx.fillStyle = '#111827';
+    for (let i = 0; i < 14; i++) {
+      const bx = ((i * 90 - state.pos * 3) % (w + 180) + (w + 180)) % (w + 180) - 90;
+      const bh = 36 + (i * 29) % 70;
+      ctx.fillRect(bx, h - 80 - bh, 58, bh + 80);
+    }
+
+    ctx.save();
+    const anchorX = w * 0.42;
+    const anchorY = h * 0.68;
+    ctx.translate(anchorX, anchorY);
+    ctx.rotate(-slopeRad);
+
+    // Road body
+    ctx.fillStyle = '#1f2430';
+    ctx.fillRect(-1200, 0, 4200, 300);
+    ctx.fillStyle = '#334155';
+    ctx.fillRect(-1200, 0, 4200, 5);
+
+    // Dashed road line scrolling with pos
+    ctx.strokeStyle = 'rgba(255,255,255,0.45)';
+    ctx.lineWidth = 3;
+    ctx.setLineDash([28, 28]);
+    ctx.lineDashOffset = state.pos * ppm;
+    ctx.beginPath();
+    ctx.moveTo(-1200, 26);
+    ctx.lineTo(3000, 26);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    // Finish line
+    const fx = (lvl.finishDist - state.pos) * ppm;
+    ctx.fillStyle = '#22c55e';
+    ctx.fillRect(fx - 4, -82, 8, 82);
+    ctx.fillStyle = '#fff';
+    ctx.font = 'bold 12px sans-serif';
+    ctx.fillText('ФИНИШ', fx - 22, -88);
+
+    // Traffic light ahead
+    const lx = (6 - state.pos) * ppm;
+    ctx.fillStyle = '#334155';
+    ctx.fillRect(lx, -108, 6, 108);
+    ctx.fillStyle = '#0f172a';
+    ctx.fillRect(lx - 11, -120, 28, 60);
+    const drawLamp = (y, active, color) => {
+      ctx.beginPath();
+      ctx.arc(lx + 3, y, 7, 0, Math.PI * 2);
+      ctx.fillStyle = active ? color : '#263042';
+      if (active) {
+        ctx.shadowColor = color;
+        ctx.shadowBlur = 14;
+      }
+      ctx.fill();
+      ctx.shadowBlur = 0;
+    };
+    drawLamp(-107, state.lightState === 'red', '#ef4444');
+    drawLamp(-90, state.lightState === 'yellow', '#f59e0b');
+    drawLamp(-73, state.lightState === 'green', '#22c55e');
+
+    // Speed bumps
+    lvl.bumps.forEach(bx => {
+      const sx = (bx - state.pos) * ppm;
+      ctx.fillStyle = '#f59e0b';
+      ctx.beginPath();
+      ctx.arc(sx, 2, 16, Math.PI, 0);
+      ctx.fill();
+    });
+
+    // Truck behind bumper
+    const tx = (-lvl.truckDist - state.pos) * ppm - 46;
+    ctx.fillStyle = '#475569';
+    ctx.fillRect(tx - 110, -76, 110, 62);
+    ctx.fillStyle = '#dc2626';
+    ctx.fillRect(tx - 10, -56, 46, 42);
+    ctx.fillStyle = '#0f172a';
+    ctx.beginPath();
+    ctx.arc(tx - 80, -10, 11, 0, Math.PI * 2);
+    ctx.arc(tx + 18, -10, 11, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Exhaust particles
+    state.particles.forEach(p => {
+      const a = p.life / p.maxLife;
+      ctx.fillStyle = p.hot ? `rgba(255,140,40,${a})` : `rgba(180,190,210,${a * 0.5})`;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, p.size * (1.2 - a * 0.4), 0, Math.PI * 2);
+      ctx.fill();
+    });
+
+    // Player car
+    const cy = -12 + state.bumpBounce;
+    ctx.fillStyle = '#ff4d2e';
+    ctx.beginPath();
+    ctx.roundRect(-42, cy - 22, 84, 24, 6);
+    ctx.fill();
+    ctx.fillStyle = '#b91c1c';
+    ctx.beginPath();
+    ctx.roundRect(-24, cy - 38, 46, 18, 6);
+    ctx.fill();
+    // Windows
+    ctx.fillStyle = '#7dd3fc';
+    ctx.fillRect(-18, cy - 34, 18, 11);
+    ctx.fillRect(3, cy - 34, 14, 11);
+    // Headlight
+    ctx.fillStyle = 'rgba(254, 240, 138, 0.9)';
+    ctx.fillRect(38, cy - 16, 5, 6);
+    // Brake light
+    if (state.brake > 0.1 || state.handbrake) {
+      ctx.fillStyle = '#ff2222';
+      ctx.shadowColor = '#ff2222';
+      ctx.shadowBlur = 12;
+      ctx.fillRect(-43, cy - 16, 5, 7);
+      ctx.shadowBlur = 0;
+    }
+    // Wheels
+    ctx.fillStyle = '#090b10';
+    ctx.beginPath();
+    ctx.arc(-24, cy + 2, 10, 0, Math.PI * 2);
+    ctx.arc(24, cy + 2, 10, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#cbd5e1';
+    ctx.beginPath();
+    ctx.arc(-24, cy + 2, 4, 0, Math.PI * 2);
+    ctx.arc(24, cy + 2, 4, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.restore();
+  }
+
+  function renderDashMode(w, h) {
+    ctx.fillStyle = '#080a0f';
+    ctx.fillRect(0, 0, w, h);
+
+    const cx = w * 0.5;
+    const cy = h * 0.55;
+    const r = Math.min(w * 0.36, h * 0.39, 135);
+
+    // Outer dial
+    ctx.beginPath();
+    ctx.arc(cx, cy, r, Math.PI * 0.75, Math.PI * 2.25);
+    ctx.strokeStyle = '#1f2937';
+    ctx.lineWidth = 14;
+    ctx.stroke();
+
+    // Redline arc
+    const startA = Math.PI * 0.75;
+    const endA = Math.PI * 2.25;
+    const redStart = startA + (endA - startA) * (currentEngine.redline / currentEngine.maxRpm) * 0.92;
+    ctx.beginPath();
+    ctx.arc(cx, cy, r, redStart, endA);
+    ctx.strokeStyle = '#ef4444';
+    ctx.lineWidth = 14;
+    ctx.stroke();
+
+    // Needle
+    const norm = Math.min(1, state.rpm / currentEngine.maxRpm);
+    const angle = startA + (endA - startA) * norm;
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate(angle);
+    ctx.beginPath();
+    ctx.moveTo(-12, 0);
+    ctx.lineTo(r - 12, 0);
+    ctx.strokeStyle = '#ff4d2e';
+    ctx.lineWidth = 4;
+    ctx.shadowColor = '#ff4d2e';
+    ctx.shadowBlur = 12;
+    ctx.stroke();
+    ctx.restore();
+
+    // Center hub & digital gear
+    ctx.fillStyle = '#111827';
+    ctx.beginPath();
+    ctx.arc(cx, cy, r * 0.38, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#fff';
+    ctx.font = `900 ${Math.round(r * 0.34)}px sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(state.gear === 0 ? 'N' : state.gear === -1 ? 'R' : String(state.gear), cx, cy - 6);
+    ctx.fillStyle = '#38bdf8';
+    ctx.font = `bold ${Math.round(r * 0.14)}px sans-serif`;
+    ctx.fillText(`${Math.round(Math.abs(state.speed) * 3.6)} км/ч`, cx, cy + r * 0.2);
+
+    // Christmas tree (left side)
+    const tx = Math.max(30, cx - r - 44);
+    const ty = cy - 42;
+    const drawDot = (y, on, col) => {
+      ctx.beginPath();
+      ctx.arc(tx, y, 10, 0, Math.PI * 2);
+      ctx.fillStyle = on ? col : '#1f2937';
+      if (on) {
+        ctx.shadowColor = col;
+        ctx.shadowBlur = 16;
+      }
+      ctx.fill();
+      ctx.shadowBlur = 0;
+    };
+    drawDot(ty, state.lightState === 'red', '#ef4444');
+    drawDot(ty + 28, state.lightState === 'yellow', '#f59e0b');
+    drawDot(ty + 56, state.lightState === 'green', '#22c55e');
+
+    ctx.textAlign = 'left';
+  }
+
+  /* =====================================================================
+     9. MAIN LOOP
+  ===================================================================== */
+  function loop(now) {
+    const dt = Math.min(0.05, (now - lastTime) / 1000);
+    lastTime = now;
+
+    stepPhysics(dt);
+
+    const vp = $('viewport');
+    const w = vp.clientWidth;
+    const h = vp.clientHeight;
+    if (mode === 'levels') renderLevelsMode(w, h);
+    else renderDashMode(w, h);
+
+    requestAnimationFrame(loop);
+  }
+
+  resizeCanvas();
+  renderGarage();
+  resetRun();
+  requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>
